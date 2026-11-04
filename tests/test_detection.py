@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from brailleocr.detection.classical import ClassicalParams, detect as classical_detect
-from brailleocr.detection.data import CropDataset, collate_crops, load_index
+from brailleocr.detection.data import CropDataset, collate_crops, load_index, read_rgb, worker_init
 from brailleocr.detection.inference import predict_prob
 from brailleocr.detection.losses import focal_heatmap_loss, mask_bce_loss
 from brailleocr.detection.models import PlainUNet, ResNetUNet
@@ -90,3 +90,20 @@ def test_classical_finds_dots_on_clean_page(tmp_path):
     xy, _ = classical_detect(read_rgb(rec.image), ClassicalParams())
     tp, fp, fn, _ = match_dots(xy, np.array([d[:2] for d in label["dots"]]), 3.0)
     assert tp / (tp + fn) > 0.8
+
+
+def test_forked_workers_survive_parent_opencv(tmp_path):
+    """Regression: with OpenCV's OpenMP backend, forked DataLoader workers deadlocked
+    in cvtColor once the parent had used OpenCV (the 15 h hang on the lab PC)."""
+    from torch.utils.data import DataLoader
+
+    from brailleocr.synth.dataset import generate_split
+
+    root = generate_split(["The quick brown fox jumps over the lazy dog."] * 2, "train", tmp_path, n_pages=2, seed=0)
+    recs = load_index(root)
+    read_rgb(recs[0].image)  # parent enters an OpenCV parallel region before the fork, as train_detector does
+    ds = CropDataset(recs, crop=128, crops_per_page=2)
+    loader = DataLoader(ds, batch_size=1, num_workers=2, collate_fn=collate_crops, worker_init_fn=worker_init,
+                        multiprocessing_context="fork", timeout=60)
+    batches = list(loader)  # raises RuntimeError after 60 s if a worker hangs
+    assert len(batches) == 2

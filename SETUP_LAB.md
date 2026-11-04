@@ -171,4 +171,5 @@ Phase 5 needs `GEMINI_API_KEY`. Put it in `.env` (gitignored; template in `.env.
 | `torch.cuda.is_available()` is False in WSL | update the **Windows** NVIDIA driver; `wsl --update`; never install a Linux NVIDIA driver inside WSL |
 | `CUDA out of memory` | lower `--batch`; for evaluation, lower `--infer-tile` (e.g. 512) |
 | DataLoader worker errors / shared memory in WSL | lower `--workers`, or raise `memory=` in `.wslconfig` |
+| training freezes before step 50 with `--workers > 0` (no output, Ctrl-C ignored) | OpenCV's OpenMP backend deadlocks in forked workers; fixed by `worker_init` in `detection/data.py` (`cv2.setNumThreads(0)`). If it recurs, the DataLoader now raises after `--loader-timeout` s (default 300) instead of hanging. On the lab PC (RTX 4070 Ti) training is GPU-bound from 4 workers: heatmap ~6.5 it/s, plain U-Net ~3.5 it/s |
 | very slow data loading on Windows | the repo is under `/mnt/c`; move it to `~/` |
