@@ -129,6 +129,19 @@ class CropDataset(Dataset):
         return to_tensor(crop), torch.from_numpy(t)[None]
 
 
+def worker_init(_worker_id: int) -> None:
+    """DataLoader ``worker_init_fn``: run OpenCV single-threaded in each worker.
+
+    Required on builds whose OpenCV parallel backend is OpenMP (libgomp), e.g.
+    the pip wheels on the lab PC: libgomp is not fork-safe, so once the parent
+    has run an OpenCV parallel region (``read_rgb`` on the val pages does), the
+    first ``cvtColor``/``warpAffine`` in a forked worker deadlocks forever.
+    Single-threaded OpenCV never enters libgomp, and parallelism comes from the
+    workers anyway (N workers x 48 OpenMP threads would oversubscribe the CPU).
+    """
+    cv2.setNumThreads(0)
+
+
 def collate_crops(batch):
     xs, ys = zip(*batch)
     return torch.cat(xs), torch.cat(ys)

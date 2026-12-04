@@ -26,7 +26,7 @@ from torch.utils.data import DataLoader
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from brailleocr.detection.data import CropDataset, collate_crops, load_index, read_rgb  # noqa: E402
+from brailleocr.detection.data import CropDataset, collate_crops, load_index, read_rgb, worker_init  # noqa: E402
 from brailleocr.detection.inference import NeuralDetector, pick_device, save_checkpoint  # noqa: E402
 from brailleocr.detection.losses import LOSSES  # noqa: E402
 from brailleocr.detection.models import build_model  # noqa: E402
@@ -71,6 +71,7 @@ def main() -> None:
     ap.add_argument("--tol", type=float, default=3.0)
     ap.add_argument("--infer-tile", type=int, default=1024, help="full-page inference tile (lower on small GPUs)")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--loader-timeout", type=float, default=300, help="seconds to wait for a batch before raising (workers > 0)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", action="store_true", help="continue from <runs>/<name>/last.pt (e.g. after a Colab disconnect)")
@@ -99,7 +100,9 @@ def main() -> None:
     loader = DataLoader(
         ds, batch_size=max(1, args.batch // args.crops_per_page), shuffle=True, num_workers=args.workers,
         collate_fn=collate_crops, drop_last=True, persistent_workers=args.workers > 0,
-        pin_memory=device.type == "cuda",
+        pin_memory=device.type == "cuda", worker_init_fn=worker_init,
+        # fail loudly instead of hanging silently if a worker ever stalls again
+        timeout=args.loader_timeout if args.workers > 0 else 0,
     )
     val_pages = []
     for rec in load_index(args.data / "val", max_pages=args.val_pages):
